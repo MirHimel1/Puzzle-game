@@ -28,14 +28,26 @@ public static class PuzzleLevelBuilder
     const string NeonPrefab = "Assets/Prefab/Neon Wall.prefab";
     const string SpikesPrefab = "Assets/Prefab/Spikes.prefab";
     const string EndPrefab = "Assets/Prefab/End Point.prefab";
+    const string PlayerPrefab = "Assets/Prefab/Player.prefab";
+    const string PrefabDir = Root + "/Prefabs";
+    const string HunterPrefab = PrefabDir + "/Hunter.prefab";
+    const string BulletPrefab = PrefabDir + "/Bullet.prefab";
 
-    static readonly string[] LevelScenes =
+    // Scenes are taken from Build Profiles (first 3 = levels, 4th = win screen), so renaming scenes is fine.
+    static string[] LevelScenes = { "Assets/Scenes/Scene_1.unity", "Assets/Scenes/Scene_2.unity", "Assets/Scenes/Scene_3.unity" };
+    static string WinScene = "Assets/Scenes/Win.unity";
+
+    static void ReadScenesFromBuildSettings()
     {
-        "Assets/Scenes/Scene_1.unity",
-        "Assets/Scenes/Scene_1 1.unity",
-        "Assets/Scenes/Scene_1 2.unity",
-    };
-    const string WinScene = "Assets/Scenes/New Scene.unity";
+        var list = new List<string>();
+        foreach (var s in EditorBuildSettings.scenes)
+            if (s.enabled && File.Exists(s.path)) list.Add(s.path);
+        if (list.Count >= 4)
+        {
+            LevelScenes = new[] { list[0], list[1], list[2] };
+            WinScene = list[3];
+        }
+    }
 
     // ---------------------------------------------------------------- menu
 
@@ -43,6 +55,7 @@ public static class PuzzleLevelBuilder
     public static void BuildAll()
     {
         EditorSceneManager.SaveOpenScenes();
+        ReadScenesFromBuildSettings();
         Backup();
         CreateMaterials();
         UpdatePrefabs();
@@ -63,6 +76,7 @@ public static class PuzzleLevelBuilder
     public static void OnlyMeshes()
     {
         EditorSceneManager.SaveOpenScenes();
+        ReadScenesFromBuildSettings();
         Backup();
         CreateMaterials();
         UpdatePrefabs();
@@ -74,13 +88,13 @@ public static class PuzzleLevelBuilder
 
     static void Backup()
     {
-        if (AssetDatabase.IsValidFolder(BackupDir)) return;
-        AssetDatabase.CreateFolder("Assets", "_Backup_Original");
-        var paths = new List<string>(LevelScenes) { WinScene, LongWallPrefab, PostPrefab, RotatePrefab, NeonPrefab, SpikesPrefab, EndPrefab };
+        if (!AssetDatabase.IsValidFolder(BackupDir)) AssetDatabase.CreateFolder("Assets", "_Backup_Original");
+        var paths = new List<string>(LevelScenes) { WinScene, LongWallPrefab, PostPrefab, RotatePrefab, NeonPrefab, SpikesPrefab, EndPrefab, PlayerPrefab };
         foreach (var p in paths)
         {
-            if (!File.Exists(p)) continue;
-            AssetDatabase.CopyAsset(p, BackupDir + "/" + Path.GetFileName(p));
+            string dst = BackupDir + "/" + Path.GetFileName(p);
+            if (!File.Exists(p) || File.Exists(dst)) continue;
+            AssetDatabase.CopyAsset(p, dst);
         }
         AssetDatabase.Refresh();
     }
@@ -88,6 +102,7 @@ public static class PuzzleLevelBuilder
     // ---------------------------------------------------------------- materials
 
     static Material mWall, mPost, mSaw, mSpike, mFrame, mPortal;
+    static Material mHero, mWhite, mBlack, mHunter, mHunterEyes, mBullet, mTrail;
 
     static void CreateMaterials()
     {
@@ -103,6 +118,30 @@ public static class PuzzleLevelBuilder
         mPortal.SetTexture("_EmissionMap", mPortal.mainTexture);
         mPortal.SetColor("_EmissionColor", new Color(0.6f, 1.6f, 1.2f));
         EditorUtility.SetDirty(mPortal);
+
+        mHero = MakeMat("LD_HeroBody", null, new Color(1f, 0.55f, 0.15f), 0.55f, 0f);
+        mWhite = MakeMat("LD_White", null, new Color(0.97f, 0.97f, 0.95f), 0.7f, 0f);
+        mBlack = MakeMat("LD_Black", null, new Color(0.06f, 0.06f, 0.08f), 0.8f, 0f);
+        mHunter = MakeMat("LD_HunterBody", "LD_DarkStone", new Color(0.75f, 0.45f, 1f), 0.4f, 0f);
+        mHunterEyes = Glow(MakeMat("LD_HunterEyes", null, new Color(1f, 0.1f, 0.05f), 0.8f, 0f), new Color(3f, 0.25f, 0.1f));
+        mBullet = Glow(MakeMat("LD_Bullet", null, new Color(1f, 0.9f, 0.3f), 0.8f, 0f), new Color(2.5f, 2f, 0.4f));
+
+        string trailPath = MatDir + "/LD_BulletTrail.mat";
+        mTrail = AssetDatabase.LoadAssetAtPath<Material>(trailPath);
+        if (mTrail == null)
+        {
+            mTrail = new Material(Shader.Find("Sprites/Default"));
+            AssetDatabase.CreateAsset(mTrail, trailPath);
+        }
+    }
+
+    static Material Glow(Material m, Color c)
+    {
+        m.EnableKeyword("_EMISSION");
+        m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+        m.SetColor("_EmissionColor", c);
+        EditorUtility.SetDirty(m);
+        return m;
     }
 
     static Material MakeMat(string name, string tex, Color tint, float smooth, float metal)
@@ -114,7 +153,7 @@ public static class PuzzleLevelBuilder
             m = new Material(Shader.Find("Standard"));
             AssetDatabase.CreateAsset(m, path);
         }
-        m.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(TexDir + "/" + tex + ".png");
+        m.mainTexture = tex == null ? null : AssetDatabase.LoadAssetAtPath<Texture2D>(TexDir + "/" + tex + ".png");
         m.color = tint;
         m.SetFloat("_Glossiness", smooth);
         m.SetFloat("_Metallic", metal);
@@ -148,9 +187,101 @@ public static class PuzzleLevelBuilder
         SwapModel(RotatePrefab, new[] { "LD_SawBlade" }, new[] { mSaw });
         SwapModel(SpikesPrefab, new[] { "LD_SpikeRow" }, new[] { mSpike });
         SwapModel(EndPrefab, new[] { "LD_PortalFrame", "LD_PortalGlow" }, new[] { mFrame, mPortal });
+
+        CreateBulletPrefab();
+        CreateHunterPrefab();
+        SwapModel(PlayerPrefab, new[] { "LD_HeroBody", "LD_HeroEyes", "LD_HeroPupils" }, new[] { mHero, mWhite, mBlack }, true);
+        AddShooterToPlayer();
     }
 
-    static void SwapModel(string prefabPath, string[] models, Material[] mats)
+    static void EnsurePrefabDir()
+    {
+        if (!AssetDatabase.IsValidFolder(PrefabDir)) AssetDatabase.CreateFolder(Root, "Prefabs");
+    }
+
+    static GameObject BuildModel(Transform parent, string[] models, Material[] mats, Vector3 boxSize, bool uniform)
+    {
+        var holder = new GameObject("Model");
+        holder.transform.SetParent(parent, false);
+        var inner = new GameObject("Fit");
+        inner.transform.SetParent(holder.transform, false);
+        for (int k = 0; k < models.Length; k++)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(ModelDir + "/" + models[k] + ".obj");
+            if (asset == null) { Debug.LogWarning("[PuzzleLevelBuilder] Missing model " + models[k]); continue; }
+            var inst = Object.Instantiate(asset);
+            inst.name = models[k];
+            inst.transform.SetParent(inner.transform, false);
+            inst.transform.localPosition = Vector3.zero;
+            inst.transform.localRotation = Quaternion.identity;
+            inst.transform.localScale = Vector3.one;
+            foreach (var c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+            foreach (var r in inst.GetComponentsInChildren<MeshRenderer>(true)) r.sharedMaterial = mats[k];
+        }
+        Bounds b = LocalBounds(inner.transform);
+        if (b.size.x > 0.0001f && b.size.y > 0.0001f && b.size.z > 0.0001f)
+        {
+            Vector3 s = new Vector3(boxSize.x / b.size.x, boxSize.y / b.size.y, boxSize.z / b.size.z);
+            if (uniform) { float m = Mathf.Min(s.x, Mathf.Min(s.y, s.z)); s = new Vector3(m, m, m); }
+            inner.transform.localScale = s;
+            inner.transform.localPosition = -Vector3.Scale(b.center, s);
+        }
+        return holder;
+    }
+
+    static void CreateBulletPrefab()
+    {
+        EnsurePrefabDir();
+        var root = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        root.name = "Bullet";
+        Object.DestroyImmediate(root.GetComponent<Collider>());
+        root.transform.localScale = Vector3.one * 0.32f;
+        root.GetComponent<MeshRenderer>().sharedMaterial = mBullet;
+        root.AddComponent<Bullet>();
+        var trail = root.AddComponent<TrailRenderer>();
+        trail.time = 0.18f;
+        trail.startWidth = 0.28f;
+        trail.endWidth = 0f;
+        trail.sharedMaterial = mTrail;
+        var g = new Gradient();
+        g.SetKeys(new[] { new GradientColorKey(new Color(1f, 0.9f, 0.3f), 0f), new GradientColorKey(new Color(1f, 0.4f, 0.1f), 1f) },
+                  new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
+        trail.colorGradient = g;
+        PrefabUtility.SaveAsPrefabAsset(root, BulletPrefab);
+        Object.DestroyImmediate(root);
+    }
+
+    static void CreateHunterPrefab()
+    {
+        EnsurePrefabDir();
+        var root = new GameObject("Hunter");
+        var sc = root.AddComponent<SphereCollider>();
+        sc.isTrigger = true;
+        sc.radius = 0.6f;
+        var rb = root.AddComponent<Rigidbody>();
+        rb.isKinematic = true;
+        rb.useGravity = false;
+        root.AddComponent<Hunter>();
+        BuildModel(root.transform, new[] { "LD_HunterBody", "LD_HunterEyes", "LD_HunterTeeth" }, new[] { mHunter, mHunterEyes, mWhite }, new Vector3(1.5f, 1.5f, 1.5f), true);
+        PrefabUtility.SaveAsPrefabAsset(root, HunterPrefab);
+        Object.DestroyImmediate(root);
+    }
+
+    static void AddShooterToPlayer()
+    {
+        var root = PrefabUtility.LoadPrefabContents(PlayerPrefab);
+        try
+        {
+            var shooter = root.GetComponent<PlayerShooter>();
+            if (shooter == null) shooter = root.AddComponent<PlayerShooter>();
+            shooter.bulletPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(BulletPrefab);
+            shooter.visual = root.transform.Find("Cube");
+            PrefabUtility.SaveAsPrefabAsset(root, PlayerPrefab);
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+    }
+
+    static void SwapModel(string prefabPath, string[] models, Material[] mats, bool uniform = false)
     {
         var root = PrefabUtility.LoadPrefabContents(prefabPath);
         try
@@ -166,31 +297,7 @@ public static class PuzzleLevelBuilder
             var cubeRenderer = cube.GetComponent<MeshRenderer>();
             if (cubeRenderer != null) cubeRenderer.enabled = false;
 
-            var holder = new GameObject("Model");
-            holder.transform.SetParent(cube, false);
-
-            for (int k = 0; k < models.Length; k++)
-            {
-                var asset = AssetDatabase.LoadAssetAtPath<GameObject>(ModelDir + "/" + models[k] + ".obj");
-                if (asset == null) { Debug.LogWarning("[PuzzleLevelBuilder] Missing model " + models[k]); continue; }
-                var inst = Object.Instantiate(asset);
-                inst.name = models[k];
-                inst.transform.SetParent(holder.transform, false);
-                inst.transform.localPosition = Vector3.zero;
-                inst.transform.localRotation = Quaternion.identity;
-                inst.transform.localScale = Vector3.one;
-                foreach (var c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
-                foreach (var r in inst.GetComponentsInChildren<MeshRenderer>(true)) r.sharedMaterial = mats[k];
-            }
-
-            // fit the model into the Cube's unit box (so it matches the collider size exactly)
-            Bounds b = LocalBounds(holder.transform);
-            if (b.size.x > 0.0001f && b.size.y > 0.0001f && b.size.z > 0.0001f)
-            {
-                var s = new Vector3(1f / b.size.x, 1f / b.size.y, 1f / b.size.z);
-                holder.transform.localScale = s;
-                holder.transform.localPosition = -Vector3.Scale(b.center, s);
-            }
+            BuildModel(cube, models, mats, Vector3.one, uniform);
 
             PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
         }
@@ -235,6 +342,9 @@ public static class PuzzleLevelBuilder
         public float width, depth;
         public Vector3 start, end;
         public float timeLimit;
+        public int gw, gh;
+        public float x0, z0;
+        public string hBits, vBits;
         public List<Piece> pieces = new List<Piece>();
     }
 
@@ -245,7 +355,7 @@ public static class PuzzleLevelBuilder
 
         static LevelData Level1()
         {
-            var d = new LevelData { number = 1, width = 27.500f, depth = 22.000f, start = new Vector3(-11.000f, 1.14f, -8.250f), end = new Vector3(11.000f, 1.03f, 8.250f), timeLimit = 60 };
+            var d = new LevelData { number = 1, width = 27.500f, depth = 22.000f, start = new Vector3(-11.000f, 1.14f, -8.250f), end = new Vector3(11.000f, 1.03f, 8.250f), timeLimit = 70, gw = 5, gh = 4, x0 = -13.750f, z0 = -11.000f, hBits = "1111100010001000110011111", vBits = "110001111011110011100011" };
             L(d,"W",-11.000f,-11.000f,0);
             L(d,"W",-11.000f,11.000f,0);
             L(d,"W",-5.500f,-11.000f,0);
@@ -309,12 +419,13 @@ public static class PuzzleLevelBuilder
             L(d,"N",5.500f,5.500f,90);
             L(d,"S",0.000f,-5.500f,0,0,0,2.000f);
             L(d,"R",5.500f,-8.250f,0,1,1.500f,2.000f,180.000f);
+            L(d,"H",11.000f,2.750f,0,0,3.000f,2.000f);
             return d;
         }
 
         static LevelData Level2()
         {
-            var d = new LevelData { number = 2, width = 38.500f, depth = 27.500f, start = new Vector3(-16.500f, 1.14f, -11.000f), end = new Vector3(16.500f, 1.03f, 11.000f), timeLimit = 80 };
+            var d = new LevelData { number = 2, width = 38.500f, depth = 27.500f, start = new Vector3(-16.500f, 1.14f, -11.000f), end = new Vector3(16.500f, 1.03f, 11.000f), timeLimit = 90, gw = 7, gh = 5, x0 = -19.250f, z0 = -13.750f, hBits = "111111110010000001110000110010101001111111", vBits = "1010010111110011101000111010011110000011" };
             L(d,"W",-16.500f,-13.750f,0);
             L(d,"W",-16.500f,-8.250f,0);
             L(d,"W",-16.500f,8.250f,0);
@@ -416,12 +527,13 @@ public static class PuzzleLevelBuilder
             L(d,"N",5.500f,-8.250f,90);
             L(d,"S",13.750f,-11.000f,90,0,0,2.400f);
             L(d,"R",16.500f,0.000f,0,0,1.500f,2.400f,216.000f);
+            L(d,"H",16.500f,5.500f,0,0,2.000f,2.300f);
             return d;
         }
 
         static LevelData Level3()
         {
-            var d = new LevelData { number = 3, width = 49.500f, depth = 33.000f, start = new Vector3(-22.000f, 1.14f, -13.750f), end = new Vector3(22.000f, 1.03f, 13.750f), timeLimit = 105 };
+            var d = new LevelData { number = 3, width = 49.500f, depth = 33.000f, start = new Vector3(-22.000f, 1.14f, -13.750f), end = new Vector3(22.000f, 1.03f, 13.750f), timeLimit = 115, gw = 9, gh = 6, x0 = -24.750f, z0 = -16.500f, hBits = "111111111100000010000110001001001010011100000011100000111111111", vBits = "101010100111110110111110101101110011010110000011011000001011" };
             L(d,"W",-22.000f,-16.500f,0);
             L(d,"W",-22.000f,-11.000f,0);
             L(d,"W",-22.000f,16.500f,0);
@@ -568,6 +680,8 @@ public static class PuzzleLevelBuilder
             L(d,"N",5.500f,5.500f,90);
             L(d,"S",11.000f,11.000f,0,0,0,2.800f);
             L(d,"R",-16.500f,-2.750f,0,0,1.500f,2.800f,252.000f);
+            L(d,"H",22.000f,2.750f,0,0,2.000f,2.500f);
+            L(d,"H",0.000f,2.750f,0,0,2.000f,2.500f);
             return d;
         }
 
@@ -587,6 +701,7 @@ public static class PuzzleLevelBuilder
             else if (n == "Main Camera") cam = go;
             else if (n == "Base") baseObj = go;
             else if (n == "Canvas") canvas = go;
+            else if (n == "LD_Maze") Object.DestroyImmediate(go);
             else if (n.StartsWith("Rotate") || n.StartsWith("Neon Wall") || n.StartsWith("Spikes") || n.StartsWith("End Point") || n.StartsWith("LD_"))
                 Object.DestroyImmediate(go);
         }
@@ -604,7 +719,7 @@ public static class PuzzleLevelBuilder
         var spikes = AssetDatabase.LoadAssetAtPath<GameObject>(SpikesPrefab);
         var end = AssetDatabase.LoadAssetAtPath<GameObject>(EndPrefab);
 
-        int wCount = 0, pCount = 0, rCount = 0, nCount = 0, sCount = 0;
+        int wCount = 0, pCount = 0, rCount = 0, nCount = 0, sCount = 0, hCount = 0;
         foreach (var p in d.pieces)
         {
             switch (p.kind)
@@ -625,6 +740,19 @@ public static class PuzzleLevelBuilder
                     }
                     break;
                 }
+                case "H":
+                {
+                    var hp = AssetDatabase.LoadAssetAtPath<GameObject>(HunterPrefab);
+                    var go = Place(hp, obstacles.transform, "Hunter " + (++hCount), new Vector3(p.x, 1.2f, p.z), 180f);
+                    var hu = go.GetComponent<Hunter>();
+                    if (hu != null)
+                    {
+                        hu.startDelay = p.dist;
+                        hu.speed = p.speed;
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(hu);
+                    }
+                    break;
+                }
                 case "N": Place(neon, obstacles.transform, "Neon Wall " + (++nCount), new Vector3(p.x, 1.4747f, p.z), p.rotY); break;
                 case "S":
                 {
@@ -641,6 +769,15 @@ public static class PuzzleLevelBuilder
         }
 
         Place(end, null, "End Point", d.end, 0);
+
+        var mazeGo = new GameObject("LD_Maze");
+        var grid = mazeGo.AddComponent<MazeGrid>();
+        grid.width = d.gw;
+        grid.height = d.gh;
+        grid.cellSize = 5.5f;
+        grid.origin = new Vector2(d.x0, d.z0);
+        grid.hWalls = d.hBits;
+        grid.vWalls = d.vBits;
 
         if (player != null) player.transform.position = d.start;
 
@@ -686,6 +823,16 @@ public static class PuzzleLevelBuilder
             rt.pivot = new Vector2(0.5f, 1f);
             rt.anchoredPosition = new Vector2(0f, -20f);
             rt.sizeDelta = new Vector2(600f, 80f);
+
+            var oldHint = canvas.transform.Find("LD_Hint");
+            if (oldHint != null) Object.DestroyImmediate(oldHint.gameObject);
+            var hint = MakeText(canvas.transform, "LD_Hint", "WASD move   •   SPACE shoot (bullets bounce off walls)   •   3 hits knock the hunter out", 26, new Color(0.9f, 0.95f, 1f));
+            hint.fontStyle = FontStyles.Normal;
+            var hr = hint.rectTransform;
+            hr.anchorMin = hr.anchorMax = new Vector2(0.5f, 0f);
+            hr.pivot = new Vector2(0.5f, 0f);
+            hr.anchoredPosition = new Vector2(0f, 16f);
+            hr.sizeDelta = new Vector2(1600f, 50f);
         }
 
         EditorSceneManager.MarkSceneDirty(scene);
