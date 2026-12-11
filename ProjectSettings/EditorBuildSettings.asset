@@ -9,12 +9,12 @@ EditorBuildSettings:
     path: Assets/Scenes/Scene_1.unity
     guid: 9fc0d4010bbf28b4594072e72b8655ab
   - enabled: 1
-    path: Assets/Scenes/Scene_1 1.unity
+    path: Assets/Scenes/Scene_2.unity
     guid: fdf1992d2d1eb534981aad3694901c54
   - enabled: 1
-    path: Assets/Scenes/Scene_1 2.unity
+    path: Assets/Scenes/Scene_3.unity
     guid: 5051a2ca4e761184284bde7d3eb6538e
   - enabled: 1
-    path: Assets/Scenes/New Scene.unity
+    path: Assets/Scenes/Win.unity
     guid: 034cf6cb5e4b05041a4353e070ae2357
   m_configObjects: {}
